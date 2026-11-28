@@ -237,7 +237,7 @@ METHODS_BLOCK = '''    # ----- калимаи бедоркунии шахсӣ: �
                 say(self.t("wake_test_say"))
                 time.sleep(0.5)
                 score, hit = model.test(3)
-                thr = float(model.core.getThreshold()) * (0.8 + 0.4 * float(model.core.getSensitivity()))
+                thr = float(model.core.getEffectiveThreshold())
                 say((self.t("wake_hit") if hit else self.t("wake_miss")).format(s="%.1f" % score, t="%.1f" % thr))
                 return
             model.start_enrollment()
