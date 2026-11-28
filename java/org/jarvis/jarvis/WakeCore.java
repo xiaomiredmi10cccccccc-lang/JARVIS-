@@ -341,9 +341,13 @@ public class WakeCore {
     // detection internals
     // =====================================================================================
 
+    // Low 0.2 -> x1.00, Medium 0.5 -> x1.12, High 0.8 -> x1.24 (real voices vary more than the PC test words)
     private float effectiveThreshold() {
-        return threshold * (0.8f + 0.4f * sensitivity);
+        return threshold * (0.92f + 0.4f * sensitivity);
     }
+
+    /** The limit actually used for detection with the current sensitivity (a score at or below it wakes the assistant). */
+    public synchronized float getEffectiveThreshold() { return effectiveThreshold(); }
 
     /** Returns true if this frame completed a detection. */
     private boolean processFrame(float e, float[] c) {
