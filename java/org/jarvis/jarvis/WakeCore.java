@@ -25,6 +25,8 @@ public class WakeCore {
     static final int DIM = NCEP * 2;       // + deltas
     static final float DELTA_W = 1.0f;
     static final float INF = 1e9f;
+    static final float LIMIT = 1e6f;          // anything above this is "no match possible"
+    static final float MAX_THRESHOLD = 80f;   // real scores are about 5..40; a larger threshold is a failed calibration
     static final int WARM_FRAMES = 20;     // 0.2 s to measure the room noise when listening starts
     static final int[] SHIFTS = {0, 4, 8, 14, 20, 30};   // the VAD may start a little early: try later starts too
 
@@ -84,6 +86,7 @@ public class WakeCore {
     private float sensitivity = 0.5f;
     private boolean separable = false;
     private boolean ready = false;
+    private int dropped = 0;
     private float lastScore = INF;
     private float levelDb = -90f;
 
@@ -155,10 +158,43 @@ public class WakeCore {
 
     public synchronized int negativeCount() { return negRaw.size(); }
 
-    /** Calibrate the threshold. Needs at least 3 templates. */
+    /** Calibrate the threshold. Needs at least 3 usable templates. Recordings that do not fit the others are dropped. */
     public synchronized boolean finish() {
+        ready = false;
+        dropped = 0;
+        // 1) drop recordings whose length is far from the typical one (they cannot be matched)
+        if (tplRaw.size() >= 3) {
+            int[] lens = new int[tplRaw.size()];
+            for (int i = 0; i < lens.length; i++) lens[i] = tplRaw.get(i).length;
+            int[] sorted = lens.clone();
+            java.util.Arrays.sort(sorted);
+            int med = sorted[sorted.length / 2];
+            for (int i = tplRaw.size() - 1; i >= 0; i--) {
+                if (tplRaw.size() > 3 && (lens[i] < med * 0.5 || lens[i] > med * 2.0)) {
+                    tplRaw.remove(i); tplNorm.remove(i); dropped++;
+                }
+            }
+        }
+        // 2) drop recordings that match none of the others
+        boolean again = true;
+        while (again) {
+            again = false;
+            int k = tplRaw.size();
+            if (k < 3) return false;
+            for (int i = 0; i < k; i++) {
+                float best = INF;
+                for (int j = 0; j < k; j++) {
+                    if (j == i) continue;
+                    float d = dtw(tplNorm.get(j), normalizeCandidate(tplRaw.get(i), tplRaw.get(j).length), true);
+                    if (d < best) best = d;
+                }
+                if (best >= LIMIT) {
+                    if (k > 3) { tplRaw.remove(i); tplNorm.remove(i); dropped++; again = true; break; }
+                    return false;
+                }
+            }
+        }
         int k = tplRaw.size();
-        if (k < 3) return false;
         float posMax = 0f, posSum = 0f;
         for (int i = 0; i < k; i++) {
             float best = INF;
@@ -176,7 +212,7 @@ public class WakeCore {
             float d = candidateScore(nraw);
             if (d < negMin) negMin = d;
         }
-        if (negRaw.size() >= 5 && negMin < INF) {
+        if (negRaw.size() >= 5 && negMin < LIMIT) {
             if (negMin > posMax) {
                 threshold = posMax + 0.45f * (negMin - posMax);
                 separable = true;
@@ -190,9 +226,17 @@ public class WakeCore {
             separable = false;
             margin = 0f;
         }
+        // a threshold outside the range of real scores means the calibration failed: never use it
+        if (Float.isNaN(threshold) || Float.isInfinite(threshold) || threshold <= 0f || threshold > MAX_THRESHOLD) {
+            threshold = 0f; margin = 0f; separable = false;
+            return false;
+        }
         ready = true;
         return true;
     }
+
+    /** How many recordings finish() dropped because they did not fit the others. */
+    public synchronized int getDropped() { return dropped; }
 
     public synchronized boolean isReady() { return ready; }
     public synchronized boolean isSeparable() { return separable; }
@@ -216,7 +260,7 @@ public class WakeCore {
                 float d = dtw(tplNorm.get(j), normalizeCandidate(tplRaw.get(i), tplRaw.get(j).length), true);
                 if (d < best) best = d;
             }
-            out[i] = best;
+            out[i] = best >= LIMIT ? 999f : best;
         }
         return out;
     }
@@ -330,7 +374,7 @@ public class WakeCore {
                 w.tplRaw.add(raw);
                 w.tplNorm.add(normalize(raw, raw.length, raw.length));
             }
-            w.ready = wasReady && k >= 3;
+            w.ready = wasReady && k >= 3 && w.threshold > 0f && w.threshold <= MAX_THRESHOLD;
             return w;
         } catch (Exception e) {
             return null;
@@ -642,7 +686,7 @@ public class WakeCore {
     }
 
     private static boolean allowed(int i, int j) {
-        return (j + 1) <= 2 * (i + 1) + 2 && (i + 1) <= 2 * (j + 1) + 2;
+        return (j + 1) <= 3 * (i + 1) + 3 && (i + 1) <= 3 * (j + 1) + 3;
     }
 
     private static float dist(float[] x, float[] y) {
