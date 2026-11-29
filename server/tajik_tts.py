@@ -10,6 +10,7 @@ import json
 import os
 import tempfile
 import threading
+import time
 import urllib.request
 import wave
 
@@ -20,8 +21,9 @@ from tajik_text import normalize, split_sentences
 REPO = os.environ.get("TAJIK_TTS_REPO", "").strip()
 FILES = ("model.onnx", "vocab.json", "config.json")
 MAX_CHARS = 1500
+RETRY_AFTER = 300     # seconds: after a failed load wait this long before downloading again (not on every request)
 
-_state = {"session": None, "vocab": None, "rate": 16000, "pad": 0, "error": None, "loading": False}
+_state = {"session": None, "vocab": None, "rate": 16000, "pad": 0, "error": None, "loading": False, "failed_at": 0.0}
 _lock = threading.Lock()
 _run_lock = threading.Lock()      # one synthesis at a time keeps memory low on a small server
 
@@ -74,6 +76,7 @@ def _load():
         print("Tajik voice loaded")
     except Exception as exc:
         _state["error"] = "%s: %s" % (type(exc).__name__, str(exc)[:120])
+        _state["failed_at"] = time.monotonic()
         print("Tajik voice failed to load:", _state["error"])
     finally:
         _state["loading"] = False
@@ -87,6 +90,8 @@ def start_loading():
             return
         if _state["session"] is not None or _state["loading"]:
             return
+        if _state["error"] and time.monotonic() - _state["failed_at"] < RETRY_AFTER:
+            return          # it failed a moment ago: do not start another download on every request
         _state["loading"] = True
     print("Tajik voice: downloading/loading model from", REPO)
     threading.Thread(target=_load, daemon=True).start()
