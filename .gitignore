@@ -1,5 +1,30 @@
+# Build artifacts
 .buildozer/
+bin/
 python-for-android/
+*.apk
+*.aab
 
+# Python
 __pycache__/
+*.pyc
+*.pyo
+
+# Backups and logs
 main.py.backup
+main.py.bak
+*.old
+*.log
+*.enc
+jarvis_crash_log.txt
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Local server env
+.env
+.venv/
+
