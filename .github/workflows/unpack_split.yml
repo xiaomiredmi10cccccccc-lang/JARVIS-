@@ -1,0 +1,48 @@
+name: Unpack split files
+
+# One-time helper: put sai_split.zip into the repository root, then run this workflow
+# (Actions -> Unpack split files -> Run workflow). It puts the 10 files in place,
+# deletes the zip, commits, and starts the APK build.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Unpack sai_split.zip
+        shell: bash
+        run: |
+          set -e
+          if [ ! -f sai_split.zip ]; then echo "sai_split.zip was not found in the repository root"; exit 1; fi
+          unzip -o sai_split.zip -d .
+          python3 - <<'PY'
+          import sys
+          for name in "main base texts ui orb voice chat files device app".split():
+              compile(open(name + ".py", encoding="utf-8").read(), name + ".py", "exec")
+          print("all 10 files compile")
+          PY
+          rm -f sai_split.zip
+
+      - name: Commit the files
+        shell: bash
+        run: |
+          set -e
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -m "Split main.py into 10 files: base, texts, ui, orb, voice, chat, files, device, app" || echo "nothing to commit"
+          git push
+
+      - name: Start the APK build
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run build.yml
