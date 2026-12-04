@@ -887,7 +887,11 @@ class AnimatedCore(Widget):
         cs = R * 1.5
         Color(1, 1, 1, 0.7 + 0.3 * lv)
         Rectangle(texture=core, pos=(cx + R * 0.28 - cs / 2, cy - R * 0.32 - cs / 2), size=(cs, cs))
-        colors = ((0.30, 0.55, 1.0), (0.55, 0.38, 1.0), (0.21, 0.82, 1.0))
+        colors = (
+            accent,
+            accent2,
+            ((accent[0] + accent2[0]) / 2, (accent[1] + accent2[1]) / 2, (accent[2] + accent2[2]) / 2)
+        )
         fades = (0.35, 0.8, 0.8, 0.35)
         for j in range(3):
             b_axis = R * (0.30 + 0.22 * j + 0.05 * math.sin(p * 1.1 + j * 2)

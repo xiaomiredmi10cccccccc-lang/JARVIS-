@@ -495,11 +495,11 @@ def frost(widget, radius=22, tint=None, alpha=0.13, edge=0.34):
     r = dp(radius)
     if base.UI_LIGHT:
         if alpha >= 0.2:                                  # coloured (selected / primary) glass
-            body = (tint[0], tint[1], tint[2], min(0.92, alpha * 2.2))
+            body = (tint[0], tint[1], tint[2], min(0.96, alpha * 2.5))
         else:                                             # neutral milk glass
-            body = (1, 1, 1, min(0.85, 0.50 + alpha * 2.0))
-        sheen = (1, 1, 1, 0.22)
-        line = (tint[0] * 0.55, tint[1] * 0.55, tint[2] * 0.6, min(1.0, edge * 0.9 + 0.10))
+            body = (1, 1, 1, min(0.92, 0.68 + alpha * 2.2))
+        sheen = (1, 1, 1, 0.38)
+        line = (tint[0] * 0.4, tint[1] * 0.4, tint[2] * 0.45, min(1.0, edge * 1.3 + 0.20))
     else:
         body = (tint[0], tint[1], tint[2], alpha)
         sheen = (1, 1, 1, alpha * 0.5)
