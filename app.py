@@ -408,12 +408,19 @@ class CoreMixin(object):
     def _build_scroll_down_button(self, theme, tint, bottom):
         # Тугмаи «ба поён»: вақте чатро ба боло кашидед, бо як зарба ба паёми охирин меравад.
         # Вақте лозим нест, тугма аз экран бардошта мешавад (на disabled: FrostButton онро тира мекунад).
-        btn = IconButton(kind="down", tint=tint, alpha=0.30, radius=22, icon_rgba=hex_color(theme["text"]),
-                         size_hint=(None, None), size=(dp(44), dp(44)), pos_hint={"right": 0.965})
+        btn = IconButton(kind="down", tint=tint, alpha=0.50, radius=22, icon_rgba=hex_color(theme["text"]),
+                         size_hint=(None, None), size=(dp(46), dp(46)))
         btn.opacity = 0
-        btn.y = bottom.height + dp(10)
-        bottom.bind(height=lambda w, h: setattr(btn, "y", h + dp(10)))
         state = {"shown": False}
+
+        def place(*_):
+            # always at the right edge, just above the command bar; the icon is redrawn at the new place
+            btn.x = self.root_layout.width - btn.width - dp(14)
+            btn.y = bottom.height + dp(14)
+            btn._draw()
+        place()
+        bottom.bind(height=place)
+        self.root_layout.bind(width=place)
 
         def refresh(*_):
             try:
@@ -429,6 +436,7 @@ class CoreMixin(object):
             if show:
                 if btn.parent is None:
                     self.root_layout.add_widget(btn)
+                place()
                 Animation(opacity=1.0, d=0.18).start(btn)
             else:
                 anim = Animation(opacity=0.0, d=0.18)
