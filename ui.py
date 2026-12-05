@@ -32,6 +32,7 @@ from kivy.uix.scrollview import ScrollView
 from kivy.uix.textinput import TextInput
 from kivy.uix.widget import Widget
 import base
+from kivy.graphics.texture import Texture
 from base import GLASS_ERRORS, NATIVE_INPUT, SERVER_BASE, THEMES, _ACTIVE_THEME, accent_rgb, asset_texture, avatar_texture, buzz, capture_blur, clean_md, danger_color, dotted_name, glow_texture, hex_color, icon_texture, is_html_doc, is_text_file, linear_texture, link_markup, muted, open_url, save_crash, vertical_gradient
 from orb import AnimatedCore
 
@@ -308,19 +309,46 @@ def _move_glass(w, *_):
     w._g_glow.pos = (x + inset, y + dp(1.5))
     w._g_glow.size = (max(wd - 2 * inset, 1), max(ht * 0.26, 1))
     w._g_line.rounded_rectangle = (x, y, wd, ht, w._g_r)
+    halo = getattr(w, "_g_halo", None)
+    if halo:
+        for rr, grow in halo:
+            rr.pos = (x - grow, y - grow - dp(1.5))
+            rr.size = (wd + 2 * grow, ht + 2 * grow)
+    grain = getattr(w, "_g_grain", None)
+    if grain is not None:
+        grain.pos = (x, y)
+        grain.size = (wd, ht)
+        tx, ty = max(1, wd / dp(64)), max(1, ht / dp(64))
+        grain.tex_coords = (0, 0, tx, 0, tx, ty, 0, ty)
+    rim = getattr(w, "_g_rim", None)
+    if rim is not None:
+        cx = x + wd / 2.0
+        rim.points = [min(x + w._g_r, cx), y + ht - dp(1), max(x + wd - w._g_r, cx), y + ht - dp(1)]
 
 
 def glass_style(widget, tint, radius, fill=0.18, sheen=0.5, border=0.4):
+    # The command bar is real glassmorphism now: more body, a light top, a bright rim, fine grain, a soft glow.
+    fill, sheen, border = max(fill, 0.10), max(sheen, 0.40), max(border, 0.26)
     try:
+        light = base.UI_LIGHT
         sheen_tex = linear_texture("glass_sheen", ((0, (255, 255, 255, 0)), (1, (255, 255, 255, 120))))
         glow_tex = linear_texture("glass_glow", ((0, (255, 255, 255, 80)), (1, (255, 255, 255, 0))))
         with widget.canvas.before:
+            widget._g_halo = []
+            for grow, a in zip((dp(8), dp(4)), ((0.0, 0.0, 0.0, 0.07) if light else (tint[0], tint[1], tint[2], 0.07),
+                                                 (0.0, 0.0, 0.0, 0.05) if light else (tint[0], tint[1], tint[2], 0.045))):
+                Color(*a)
+                rr = RoundedRectangle(pos=(widget.x - grow, widget.y - grow), size=(widget.width + 2 * grow, widget.height + 2 * grow),
+                                      radius=[radius + grow])
+                widget._g_halo.append((rr, grow))
             widget._g_fillc = Color(tint[0], tint[1], tint[2], fill)
             widget._g_fill = RoundedRectangle(pos=widget.pos, size=widget.size, radius=[radius])
             Color(1, 1, 1, sheen)
-            widget._g_sheen = Rectangle(texture=sheen_tex, pos=widget.pos, size=(1, 1))
-            Color(tint[0] * 0.5 + 0.5, tint[1] * 0.5 + 0.5, tint[2] * 0.5 + 0.5, 0.45)
-            widget._g_glow = Rectangle(texture=glow_tex, pos=widget.pos, size=(1, 1))
+            widget._g_sheen = RoundedRectangle(texture=sheen_tex, pos=widget.pos, size=(1, 1), radius=[radius * 0.85])
+            Color(tint[0] * 0.5 + 0.5, tint[1] * 0.5 + 0.5, tint[2] * 0.5 + 0.5, 0.9)
+            widget._g_glow = RoundedRectangle(texture=glow_tex, pos=widget.pos, size=(1, 1), radius=[radius * 0.85])
+            Color(1, 1, 1, 0.04 if light else 0.035)
+            widget._g_grain = RoundedRectangle(pos=widget.pos, size=widget.size, radius=[radius], texture=_grain_texture())
             Color(1, 1, 1, border)
             widget._g_line = Line(rounded_rectangle=(widget.x, widget.y, widget.width,
                                                      widget.height, radius), width=dp(1))
@@ -340,13 +368,45 @@ def glass_style(widget, tint, radius, fill=0.18, sheen=0.5, border=0.4):
             pass
 
 
-def flat_style(widget, rgba, radius):
+# Switch for the glass effects. If an old phone gets slow with very long chats, set this to False:
+# panels, bubbles and buttons are then drawn the old, flat way (cheaper). Nothing else changes.
+GLASS_FX = True
+
+
+def _flat_style_plain(widget, rgba, radius):
     """Plain rounded fill (no glass): used everywhere except the command input."""
     with widget.canvas.before:
         widget._flat_c = Color(*rgba)
         widget._flat = RoundedRectangle(pos=widget.pos, size=widget.size, radius=[radius])
     widget.bind(pos=lambda w, v: setattr(w._flat, "pos", w.pos),
                 size=lambda w, v: setattr(w._flat, "size", w.size))
+
+
+def flat_style(widget, rgba, radius, sheen_rgb=None):
+    if not GLASS_FX:
+        return _flat_style_plain(widget, rgba, radius)
+    """Rounded translucent fill with a soft vertical depth (lighter top, deeper bottom) and a hairline border
+    (glassmorphism-lite). One textured fill plus one border line, so it stays cheap even with many bubbles.
+    The fill keeps the names _flat_c and _flat (other code changes its alpha)."""
+    light = base.UI_LIGHT
+    mix = [min(1.0, rgba[k] * 0.45 + 0.55) for k in range(3)]
+    if light:
+        edge = (rgba[0] * 0.5, rgba[1] * 0.5, rgba[2] * 0.55, 0.20)
+        tex = _glass_gradient((1.0, 1.0, 1.0, 1.0), (0.90, 0.92, 0.96, 0.82))
+    else:
+        edge = (mix[0], mix[1], mix[2], 0.16)
+        tex = _glass_gradient((1.0, 1.0, 1.0, 1.0), (0.74, 0.76, 0.82, 0.72))
+    with widget.canvas.before:
+        widget._flat_c = Color(*rgba)
+        widget._flat = RoundedRectangle(pos=widget.pos, size=widget.size, radius=[radius], texture=tex)
+        Color(*edge)
+        widget._flat_edge = Line(rounded_rectangle=(widget.x, widget.y, widget.width, widget.height, radius), width=dp(0.8))
+
+    def update(w, *_):
+        w._flat.pos = w.pos
+        w._flat.size = w.size
+        w._flat_edge.rounded_rectangle = (w.x, w.y, w.width, w.height, radius)
+    widget.bind(pos=update, size=update)
 
 
 class GlassButton(Button):
@@ -489,17 +549,57 @@ def mk(text):
     return str(text).replace("&", "&amp;").replace("[", "&bl;").replace("]", "&br;")
 
 
-def frost(widget, radius=22, tint=None, alpha=0.13, edge=0.34):
+_GLASS_TEX = {}
+
+
+def _glass_gradient(top, bottom):
+    """A 1 x 32 vertical gradient texture (rgba tuples 0..1), cached. Smooth, so no hard step is visible."""
+    key = (tuple(round(v, 3) for v in top), tuple(round(v, 3) for v in bottom))
+    tex = _GLASS_TEX.get(key)
+    if tex is None:
+        rows = 32
+        data = bytearray()
+        for i in range(rows):                      # i = 0 is the bottom row
+            t = i / (rows - 1.0)
+            data.extend(int(max(0, min(255, (bottom[k] + (top[k] - bottom[k]) * t) * 255))) for k in range(4))
+        tex = Texture.create(size=(1, rows), colorfmt="rgba")
+        tex.blit_buffer(bytes(data), colorfmt="rgba", bufferfmt="ubyte")
+        tex.mag_filter = "linear"
+        tex.min_filter = "linear"
+        _GLASS_TEX[key] = tex
+    return tex
+
+
+def _grain_texture():
+    """A small tileable noise texture: the faint 'frosted' grain of real glass."""
+    tex = _GLASS_TEX.get("grain")
+    if tex is None:
+        import random as _r
+        rnd = _r.Random(7)
+        size = 64
+        data = bytearray()
+        for _ in range(size * size):
+            v = rnd.randint(150, 255)
+            data.extend((v, v, v, rnd.randint(0, 255)))
+        tex = Texture.create(size=(size, size), colorfmt="rgba")
+        tex.blit_buffer(bytes(data), colorfmt="rgba", bufferfmt="ubyte")
+        tex.wrap = "repeat"
+        tex.mag_filter = "linear"
+        _GLASS_TEX["grain"] = tex
+    return tex
+
+
+def _frost_plain(widget, radius=22, tint=None, alpha=0.13, edge=0.34):
     if tint is None:
         tint = accent_rgb()
     r = dp(radius)
     if base.UI_LIGHT:
         if alpha >= 0.2:                                  # coloured (selected / primary) glass
-            body = (tint[0], tint[1], tint[2], min(0.96, alpha * 2.5))
+            body = (tint[0], tint[1], tint[2], min(0.92, alpha * 2.2))
         else:                                             # neutral milk glass
-            body = (1, 1, 1, min(0.92, 0.68 + alpha * 2.2))
-        sheen = (1, 1, 1, 0.38)
-        line = (tint[0] * 0.4, tint[1] * 0.4, tint[2] * 0.45, min(1.0, edge * 1.3 + 0.20))
+            body = (1, 1, 1, min(0.85, 0.50 + alpha * 2.0))
+        sheen = (1, 1, 1, 0.22)
+        line = (tint[0] * 0.55, tint[1] * 0.55, tint[2] * 0.6, min(1.0, edge * 0.9 + 0.10))
     else:
         body = (tint[0], tint[1], tint[2], alpha)
         sheen = (1, 1, 1, alpha * 0.5)
@@ -520,6 +620,80 @@ def frost(widget, radius=22, tint=None, alpha=0.13, edge=0.34):
         w._fr_sheen.pos = (w.x, w.y + w.height * 0.55)
         w._fr_sheen.size = (w.width, w.height * 0.45)
         w._fr_edge.rounded_rectangle = (w.x, w.y, w.width, w.height, r)
+
+    widget.bind(pos=update, size=update)
+
+
+def frost(widget, radius=22, tint=None, alpha=0.13, edge=0.34):
+    if not GLASS_FX:
+        return _frost_plain(widget, radius, tint, alpha, edge)
+    """Glassmorphism: soft outer glow or shadow, translucent tinted body, smooth top light, fine grain,
+    a bright upper rim and a darker lower rim. Everything is drawn once and only moved when the widget moves."""
+    if tint is None:
+        tint = accent_rgb()
+    r = dp(radius)
+    light = base.UI_LIGHT
+    if light:
+        if alpha >= 0.2:                                  # coloured (selected / primary) glass
+            body = (tint[0], tint[1], tint[2], min(0.92, alpha * 2.2))
+        else:                                             # neutral milk glass
+            body = (1, 1, 1, min(0.85, 0.50 + alpha * 2.0))
+        sheen_top, sheen_bot = (1, 1, 1, 0.55), (1, 1, 1, 0.0)
+        line = (tint[0] * 0.55, tint[1] * 0.55, tint[2] * 0.6, min(1.0, edge * 0.9 + 0.10))
+        rim_hi, rim_lo = (1, 1, 1, 0.80), (tint[0] * 0.3, tint[1] * 0.3, tint[2] * 0.4, 0.22)
+        halo = (0.0, 0.0, 0.0)
+        halo_a = (0.07, 0.045, 0.025)
+        grain_a = 0.05
+    else:
+        body = (tint[0], tint[1], tint[2], alpha)
+        sheen_top, sheen_bot = (1, 1, 1, min(0.30, alpha * 1.6 + 0.05)), (1, 1, 1, 0.0)
+        line = (tint[0] * 0.5 + 0.5, tint[1] * 0.5 + 0.5, tint[2] * 0.5 + 0.5, edge)
+        rim_hi, rim_lo = (1, 1, 1, min(0.55, edge + 0.20)), (0.0, 0.0, 0.0, 0.30)
+        halo = tint
+        halo_a = (0.060, 0.035, 0.018)
+        grain_a = 0.035
+    widget._fr_a0 = body[3]
+    grain = _grain_texture()
+    small = widget.width <= dp(64) and widget.height <= dp(64)       # small icon buttons stay light
+    with widget.canvas.before:
+        widget._fr_halo = []
+        for k, (grow, a) in enumerate(zip((dp(7), dp(4), dp(2)), () if small else halo_a)):
+            c = Color(halo[0], halo[1], halo[2], a)
+            rr = RoundedRectangle(pos=(widget.x - grow, widget.y - grow - dp(1.5)),
+                                  size=(widget.width + 2 * grow, widget.height + 2 * grow), radius=[r + grow])
+            widget._fr_halo.append((c, rr, grow))
+        widget._fr_body_c = Color(*body)
+        widget._fr_body = RoundedRectangle(pos=widget.pos, size=widget.size, radius=[r])
+        widget._fr_sheen_c = Color(1, 1, 1, 1)
+        widget._fr_sheen = RoundedRectangle(pos=widget.pos, size=widget.size, radius=[r],
+                                            texture=_glass_gradient(sheen_top, sheen_bot))
+        Color(1, 1, 1, 0 if small else grain_a)
+        widget._fr_grain = RoundedRectangle(pos=widget.pos, size=widget.size, radius=[r], texture=grain,
+                                            tex_coords=(0, 0, max(1, widget.width / dp(64)), 0,
+                                                        max(1, widget.width / dp(64)), max(1, widget.height / dp(64)),
+                                                        0, max(1, widget.height / dp(64))))
+        widget._fr_edge_c = Color(*line)
+        widget._fr_edge = Line(rounded_rectangle=(widget.x, widget.y, widget.width, widget.height, r), width=dp(1))
+        widget._fr_rim_lo_c = Color(*rim_lo)
+        widget._fr_rim_lo = Line(points=[widget.x + r, widget.y + dp(1), widget.right - r, widget.y + dp(1)], width=dp(0.9))
+        widget._fr_rim_hi_c = Color(*rim_hi)
+        widget._fr_rim_hi = Line(points=[widget.x + r, widget.top - dp(1), widget.right - r, widget.top - dp(1)], width=dp(0.9))
+
+    def update(w, *_):
+        for c, rr, grow in w._fr_halo:
+            rr.pos = (w.x - grow, w.y - grow - dp(1.5))
+            rr.size = (w.width + 2 * grow, w.height + 2 * grow)
+        w._fr_body.pos = w.pos
+        w._fr_body.size = w.size
+        w._fr_sheen.pos = w.pos
+        w._fr_sheen.size = w.size
+        w._fr_grain.pos = w.pos
+        w._fr_grain.size = w.size
+        tx, ty = max(1, w.width / dp(64)), max(1, w.height / dp(64))
+        w._fr_grain.tex_coords = (0, 0, tx, 0, tx, ty, 0, ty)
+        w._fr_edge.rounded_rectangle = (w.x, w.y, w.width, w.height, r)
+        w._fr_rim_lo.points = [w.x + r, w.y + dp(1), w.right - r, w.y + dp(1)]
+        w._fr_rim_hi.points = [w.x + r, w.top - dp(1), w.right - r, w.top - dp(1)]
 
     widget.bind(pos=update, size=update)
 
