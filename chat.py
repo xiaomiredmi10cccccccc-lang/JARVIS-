@@ -25,6 +25,7 @@ from kivy.uix.gridlayout import GridLayout
 from kivy.uix.label import Label
 from kivy.uix.scrollview import ScrollView
 from kivy.uix.widget import Widget
+import base
 from base import ChatStore, INFO_COMMANDS, LANG_NAMES, LocalizedError, MSG_ASK_RE, MSG_READ_RE, NOTE_RE, SERVER_BASE, THEMES, clean_md, danger_color, extract_facts, format_time, hex_color, muted, ok_color, save_crash
 from ui import AudioCard, EmojiLabel, FlatIconButton, FrostButton, GlassButton, GlassSheet, IconButton, IndeterminateBar, SkeletonRect, flat_style, frost, make_label, mk
 from voice import MEDIA_RE, RETRY_MARK, has_rich_blocks, speech_text, strip_media
@@ -668,7 +669,7 @@ class ChatMixin(object):
         accent = hex_color(theme["accent"])[:3]
         if user:
             tint, fill, who = accent, 0.20, self.t("you")
-            who_color = (accent[0], accent[1], accent[2], 1)
+            who_color = (1, 1, 1, 0.9) if base.UI_LIGHT else (accent[0], accent[1], accent[2], 1)
         else:
             tint, fill, who = (0.05, 0.07, 0.14), 0.55, self.assistant_name
             who_color = (accent[0], accent[1], accent[2], 1)
@@ -679,9 +680,14 @@ class ChatMixin(object):
                            padding=[dp(14), dp(11), dp(14), dp(11)] if user else [dp(12), dp(9), dp(12), dp(7)],
                            spacing=dp(4))
         bubble.bind(minimum_height=bubble.setter("height"))
+        accent2 = hex_color(theme["accent2"])[:3]
+        panel = hex_color(theme["panel"])[:3]
         if user:
-            # User bubble follows the selected engine accent without a bright glow.
-            flat_style(bubble, (*accent, 0.20), dp(18))
+            # User bubble: tinted glass with a soft accent light from the top.
+            flat_style(bubble, (*accent, 0.80 if base.UI_LIGHT else 0.22), dp(18), sheen_rgb=accent2)
+        else:
+            # Assistant reply: a very light glass card so the text sits on a calm surface.
+            flat_style(bubble, (*panel, 0.30), dp(16))
         caption = Label(text=who, font_size=dp(10), bold=True, color=who_color,
                         halign="right" if user else "left", valign="middle",
                         size_hint_y=None, height=dp(14))
