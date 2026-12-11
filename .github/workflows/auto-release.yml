@@ -1,0 +1,37 @@
+name: S.A.I Auto Release & Package
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Create Release Archive
+        run: |
+          mkdir -p dist
+          tar -czf dist/sai-toolkit-latest.tar.gz *.py GEMINI.md 2>/dev/null || tar -czf dist/sai-toolkit-latest.tar.gz *.py
+
+      - name: Create or Update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-build
+          name: "S.A.I Latest Build (Automated)"
+          body: "Automatic build and release package generated from the latest commit to S.A.I repository."
+          files: dist/sai-toolkit-latest.tar.gz
+          prerelease: true
+          overwrite: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
