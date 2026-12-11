@@ -22,14 +22,14 @@ jobs:
       - name: Create Release Archive
         run: |
           mkdir -p dist
-          tar -czf dist/sai-toolkit-latest.tar.gz *.py GEMINI.md 2>/dev/null || tar -czf dist/sai-toolkit-latest.tar.gz *.py
+          tar -czf dist/sai-toolkit-latest.tar.gz *.py GEMINI.md ui/ agents/ 2>/dev/null || tar -czf dist/sai-toolkit-latest.tar.gz *.py GEMINI.md ui/ 2>/dev/null || tar -czf dist/sai-toolkit-latest.tar.gz *.py
 
       - name: Create or Update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-build
           name: "S.A.I Latest Build (Automated)"
-          body: "Automatic build and release package generated from the latest commit to S.A.I repository."
+          body: "Automatic build and release package generated from the latest commit to S.A.I repository, including Glassy Sidebar UI component and expert agents."
           files: dist/sai-toolkit-latest.tar.gz
           prerelease: true
           overwrite: true
